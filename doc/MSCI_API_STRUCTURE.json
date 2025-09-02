@@ -1,0 +1,15 @@
+{
+  "sheets": [
+    "Cover",
+    "User Guide",
+    "ESG Catalog",
+    "Climate Catalog",
+    "Fund Catalog ",
+    "Disclaimer"
+  ],
+  "totalSheets": 6,
+  "authentication": "OAuth 2.0 (Client Credentials)",
+  "baseUrl": "https://api.msci.com",
+  "version": "V3",
+  "documentation": "ESG Data API V3 Documentation_March2025.pdf"
+}

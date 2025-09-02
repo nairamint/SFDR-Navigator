@@ -1,0 +1,44 @@
+﻿# SFDR Navigator - Cursor IDE Rules
+
+## Project Context
+This is a Next.js application for SFDR (Sustainable Finance Disclosure Regulation) compliance.
+The project uses TypeScript, Supabase, and various AI/ML services for document processing and compliance analysis.
+
+## Code Style
+- Use TypeScript for all new code
+- Follow Next.js 14+ conventions
+- Use functional components with hooks
+- Implement proper error handling and logging
+- Add JSDoc comments for complex functions
+
+## Architecture
+- Services are in /services directory
+- API routes are in /pages/api
+- Database types are in /lib/database.types.ts
+- Use Supabase for database operations
+- Implement proper tenant isolation
+
+## Testing
+- Write unit tests for services
+- Write integration tests for API endpoints
+- Use Jest for testing framework
+- Mock external dependencies
+
+## Security
+- Always validate input data
+- Implement proper authentication
+- Use environment variables for secrets
+- Follow OWASP guidelines
+
+## Performance
+- Optimize database queries
+- Implement proper caching
+- Use pagination for large datasets
+- Monitor API response times
+
+## Fund Classification
+- Support SFDR Article 6, 8, and 9 classifications
+- Implement ESG focus scoring (Environmental, Social, Governance)
+- Track taxonomy alignment percentages
+- Maintain audit trails for classification changes
+- Support multiple sustainability themes and SDGs

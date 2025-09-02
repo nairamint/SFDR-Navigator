@@ -1,0 +1,148 @@
+{
+  "id": "PR-FS-001",
+  "title": "File & Repository Structure — Big-Tech Engineering Standard",
+  "rule": "The repository MUST follow a clear, language-appropriate, modular file structure modeled on top-tier engineering orgs (Google/FAANG patterns). The Project Requirements Document (PRD) is an input, not the single source of truth: implementation decisions MUST be grounded in the PRD _and_ a set of authoritative engineering artifacts (Architecture Decision Records, API Schemas, Module README, Tests, and CI). Every source file should have a single responsibility, be small and well-documented, and live next to its tests and examples.",
+  "enforcement": {
+    "automatic_checks": [
+      {
+        "name": "Top-Level Sanity",
+        "check": "Repository must contain: README.md, CONTRIBUTING.md, LICENSE, ARCHITECTURE.md, ADR/ directory, /src or /pkg (language specific), /tests or inline tests, and /ci or .github/workflows.",
+        "command_examples": [
+          "test -f README.md && test -f LICENSE || (echo 'Missing README or LICENSE' && exit 1)",
+          "ls | egrep 'README.md|LICENSE|ARCHITECTURE.md|ADR' || exit 1"
+        ]
+      },
+      {
+        "name": "Module Docs",
+        "check": "Each top-level module/package must include a MODULE_README or module-level docstring (README in module folder) and an example usage file under examples/ or demos/.",
+        "command_examples": [
+          "for d in src/*; do test -f \"$d/README.md\" || echo \"Missing README in $d\"; done"
+        ]
+      },
+      {
+        "name": "Small File / Function Size",
+        "check": "No source file > 500 lines (configurable). No function > 80 lines. Exceptions must be documented in ADR.",
+        "command_examples": [
+          "find src -name '*.py' -or -name '*.js' -or -name '*.go' | xargs wc -l | awk '$1>500{print $2; exit 1}' || true"
+        ]
+      },
+      {
+        "name": "Tests Adjacency",
+        "check": "Test files must reside adjacent to the code they validate (same directory or __tests__ folder). Every module must have unit tests covering its public surface.",
+        "command_examples": [
+          "pytest --maxfail=1 --disable-warnings -q || exit 1",
+          "npm test --silent || exit 1"
+        ]
+      },
+      {
+        "name": "No Label Leakage & Data Inputs",
+        "check": "Data schemas used by classification pipelines MUST NOT contain fields that reveal ground truth (e.g., 'stated_sfdr', 'ground_truth').",
+        "command_examples": [
+          "rg -n \"stated_sfdr|ground_truth|sfdr_label_in\" || true"
+        ]
+      },
+      {
+        "name": "Type Safety & Linting",
+        "check": "Repository must pass language-specific static checks: go vet/gofmt, mypy/flake8 (Python), tsc/eslint (TypeScript/JS).",
+        "command_examples": [
+          "gofmt -l . | tee /dev/stderr | test -z \"$(gofmt -l .)\" || (echo 'gofmt required' && exit 1)",
+          "mypy src || exit 1",
+          "npm run lint || exit 1"
+        ]
+      },
+      {
+        "name": "API Schema & Contracts",
+        "check": "All public APIs (HTTP, Jobs, Edge Functions) must have OpenAPI/JSON Schema artifacts checked into /specs and a matching contract test in CI.",
+        "command_examples": [
+          "test -d specs || (echo 'Missing specs folder' && exit 1)",
+          "ajv validate -s specs/schema.json -d test/contract-examples || exit 1"
+        ]
+      }
+    ],
+    "human_checks": [
+      {
+        "name": "ADR Coverage",
+        "check": "Every architectural choice > medium risk must have an ADR (Architecture Decision Record) in /adr with rationale and links to PRD sections.",
+        "action": "Reviewer must verify ADR entry exists before merge."
+      },
+      {
+        "name": "Module Ownership & CODEOWNERS",
+        "check": "A CODEOWNERS file must map directories to responsible engineers; ownership must be reviewed quarterly.",
+        "action": "Merge blocked without CODEOWNERS entries for modified modules."
+      },
+      {
+        "name": "PRD Linkage",
+        "check": "PRD sections referenced in code comments, ADRs or module READMEs when implementation deviates or extends requirements.",
+        "action": "If implementation deviates from PRD, an ADR with explicit justification and approver signatures is required."
+      }
+    ]
+  },
+  "notes": {
+    "principles": [
+      "Single Responsibility per file: each source file implements one clear concept or class.",
+      "Prefer composition over inheritance; small public interfaces.",
+      "Keep implementations small and testable; aim for functions < 50 LOC and files < 300 LOC where feasible.",
+      "Tests must be colocated and fast; unit tests run in CI, e2e tests in staging.",
+      "Documentation is code: module README, examples, and typed public signatures are the canonical interface.",
+      "PRD is a guiding document — engineering artifacts (ADRs, API schemas, tests, and code) are the authoritative SOT for implementation details."
+    ],
+    "language_conventions": {
+      "python": {
+        "layout": "src/<package>/..., tests next to modules, pyproject.toml, mypy & flake8",
+        "style": "PEP8, type annotations required for public APIs"
+      },
+      "node": {
+        "layout": "src/, lib/, tests/, types in src/@types or TypeScript",
+        "style": "ESLint + Prettier, TypeScript for public modules"
+      },
+      "go": {
+        "layout": "cmd/, pkg/, internal/, tests in _test.go, go.mod",
+        "style": "gofmt enforced, small packages with single responsibility"
+      }
+    },
+    "example_structure": [
+      "/README.md",
+      "/LICENSE",
+      "/ARCHITECTURE.md",
+      "/ADR/",
+      "/specs/             # OpenAPI/JSON schemas",
+      "/src/               # language specific source (or /pkg /cmd for Go)",
+      "/src/module_x/README.md",
+      "/src/module_x/__init__.py",
+      "/src/module_x/implementation.py",
+      "/src/module_x/test_implementation.py",
+      "/examples/          # runnable examples and demos",
+      "/.github/workflows/ci-cd.yml",
+      "/ci/                # CI helper scripts",
+      "/docs/              # user & operator docs",
+      "/scripts/           # deployment and dev scripts",
+      "/artifact_manifest/ # model + prompt manifests for FR-019"
+    ],
+    "performance_thresholds": {
+      "max_file_lines": 500,
+      "max_function_lines": 80,
+      "module_test_coverage_min": 0.80
+    }
+  },
+  "references": [
+    {
+      "title": "Engineering Best Practices — Modular Repository Layout",
+      "url": "https://example.com/engineering/best-practices",
+      "note": "Organizational best-practices (internal reference)."
+    }
+  ],
+  "enforced_by": {
+    "CI_checks": [
+      "lint",
+      "type-check",
+      "unit-tests",
+      "small-file-check",
+      "specs-contract-test",
+      "no-label-leakage-scan"
+    ],
+    "required_human_actions": [
+      "ADR signoff for non-trivial design changes",
+      "CODEOWNERS review and approval",
+      "Security review when adding third-party data sources"
+    ]
+  }

@@ -1,0 +1,73 @@
+version: '3.8'
+
+services:
+  # PostgreSQL for development
+  postgres:
+    image: postgres:15-alpine
+    container_name: sfdr-postgres-dev
+    restart: unless-stopped
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=sfdr_navigator_dev
+      - POSTGRES_USER=sfdr_user
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-dev_password}
+    volumes:
+      - postgres-dev-data:/var/lib/postgresql/data
+      - ./init-scripts:/docker-entrypoint-initdb.d
+    networks:
+      - sfdr-dev-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U sfdr_user"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis for development
+  redis:
+    image: redis:7-alpine
+    container_name: sfdr-redis-dev
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --requirepass ${REDIS_PASSWORD:-dev_redis_password}
+    volumes:
+      - redis-dev-data:/data
+    networks:
+      - sfdr-dev-network
+    healthcheck:
+      test: ["CMD", "redis-cli", "--raw", "incr", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Event Store (PostgreSQL-based)
+  eventstore:
+    image: postgres:15-alpine
+    container_name: sfdr-eventstore-dev
+    restart: unless-stopped
+    ports:
+      - "5433:5432"
+    environment:
+      - POSTGRES_DB=sfdr_eventstore
+      - POSTGRES_USER=eventstore_user
+      - POSTGRES_PASSWORD=${EVENTSTORE_PASSWORD:-dev_eventstore_password}
+    volumes:
+      - eventstore-dev-data:/var/lib/postgresql/data
+      - ./eventstore-init:/docker-entrypoint-initdb.d
+    networks:
+      - sfdr-dev-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U eventstore_user"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+volumes:
+  postgres-dev-data:
+  redis-dev-data:
+  eventstore-dev-data:
+
+networks:
+  sfdr-dev-network:
+    driver: bridge

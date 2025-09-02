@@ -1,0 +1,233 @@
+{
+  "project": "SFDR Navigator",
+  "created_by": "Complia / Tee",
+  "version": "2025-09-01",
+  "rules": [
+    {
+      "id": "PR-001",
+      "title": "Regulation-Linked Outputs",
+      "rule": "Every user-visible regulatory statement, classification, or recommendation MUST include a direct reference to the specific SFDR/RTS or Taxonomy article/section that supports it. If the statement is interpretive, mark it 'interpretation' and include at least one primary source citation.",
+      "enforcement": "Before merge to main, CI must assert that each output record has a non-empty 'regulatory_references' array containing at least one URL or CELEX ref. Failing outputs block promotion.",
+      "references": [
+        "Regulation (EU) 2019/2088 (SFDR). Official text: EUR-Lex.",
+        "Commission Delegated Regulation (EU) 2022/1288 (RTS). Official text: EUR-Lex.",
+        "Regulation (EU) 2020/852 (EU Taxonomy). Official text: EUR-Lex."
+      ],
+      "citations": [":contentReference[oaicite:1]{index=1}"]
+    },
+
+    {
+      "id": "PR-002",
+      "title": "Evidence-first Classification",
+      "rule": "All SFDR classifications MUST be based on document-level evidence (pre-contractual documents, periodic reports, annexes). Classifier inputs MUST NOT include the ground-truth SFDR label (no label leakage).",
+      "enforcement": "Pipeline static analysis must fail the build if any ingestion or transform file includes a field named like 'stated_sfdr', 'sfdr_category_input', 'ground_truth' in the features sent to the classifier model. Unit tests must assert that evidence snippet(s) and doc_reference fields are present for every classification.",
+      "notes": "Evidence snippet = contiguous paragraph or table text + document URL or document hash + page/section.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-003",
+      "title": "Traceable Evidence Chain (Auditability)",
+      "rule": "Every classification or narrative output must include an immutable evidence_chain containing: doc_hash (sha256), doc_url (if available), page_number (or bounding coordinates), extracted_snippet, extraction_method (OCR/template), and a provenance_signature.",
+      "enforcement": "Outputs without complete evidence_chain are rejected by the Report Builder. The provenance_signature must be a signed artifact (HSM or key stored in Azure Key Vault).",
+      "citations": []
+    },
+
+    {
+      "id": "PR-004",
+      "title": "Token-level Evidence Mapping for Narratives",
+      "rule": "LLM narrative outputs (RAG) must return token→evidence mappings (MCP.evidence[]), identifying which evidence snippet supports each factual claim. Unsupported claims must be annotated and flagged as 'unsupported' in the response.",
+      "enforcement": "Prompt manager tests must validate presence of MCP.evidence[] and that ≥95% of factual claims include evidence pointer(s) for production-promoted templates.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-005",
+      "title": "Confidence & Calibration",
+      "rule": "Every model output must include a confidence_score (0-1) and a calibration bucket. Reported confidences above 0.95 require explicit provenance and at least two independent evidence hits.",
+      "enforcement": "CI must compute Brier score on benchmark dataset; if Brier > threshold (configurable), block promotion until recalibrated.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-006",
+      "title": "LLM Use & Fallbacks",
+      "rule": "All LLM calls MUST be server-side only. The frontend MUST never hold raw LLM API keys. Implement graceful fallbacks: if LLM is unavailable, the system returns deterministic rule-based outputs marked 'fallback' and prompts for human review.",
+      "enforcement": "Static scan of client bundle for secret patterns. Run-time check: if client attempts direct LLM call, log violation and block request. Supabase or Vercel secrets must be used.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-007",
+      "title": "Model Governance & Registry",
+      "rule": "Every model used for inference must have a registry entry (model_id, version, training/fine-tune id, signer, performance metrics, creation timestamp) before it can be used in production.",
+      "enforcement": "Deploy pipeline must verify model_id exists in MLflow (or equivalent) and that a signed model manifest is present. Unregistered models are denied.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-008",
+      "title": "Reproducible Inference Snapshot",
+      "rule": "Every published output must include: model_id+version, prompt_template_id+version, retrieval_snapshot_id, random_seed, and the signed output_hash. This snapshot must permit deterministic replay for auditors.",
+      "enforcement": "Report generation pipeline signs and stores the inference snapshot artifact in artifact storage; link must be present in output metadata.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-009",
+      "title": "Data Minimisation & PII Handling",
+      "rule": "Only the minimum data necessary for classification is retained. Any PII extracted from source docs must be redacted in user-facing artifacts and stored only if required (with explicit justification and retention policy).",
+      "enforcement": "Automated redaction checks run in CI: sample outputs scanned for common PII patterns (emails, national IDs). Failure requires immediate remediation. Retention policies enforced by lifecycle rules in object storage.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-010",
+      "title": "Per-Tenant Isolation & Encryption",
+      "rule": "Tenant data MUST be logically separated; encryption keys MUST be per-tenant master keys (provisioned and rotated via Azure Key Vault). No ephemeral cross-tenant data sharing is allowed.",
+      "enforcement": "Provisioning scripts must create tenant KMS keys. E2E tests must verify that decrypt of tenant B object with tenant A key fails. Key rotation must be performed and audited quarterly.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-011",
+      "title": "Immutable Audit Logs",
+      "rule": "All transformations, model calls, prompt templates used, retrieval snapshots, and user actions must be recorded in an append-only, tamper-evident ledger. Each entry must be hashed and signed by HSM.",
+      "enforcement": "AuditLogger tests: hashes must be present and verification routine must pass. Log retention policy must be documented and accessible.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-012",
+      "title": "No Label Leakage",
+      "rule": "Training, evaluation and inference inputs MUST never include the ground truth SFDR label as a model input. The ground-truth label may only exist as a scoring reference in the evaluation harness.",
+      "enforcement": "Static code analysis and data schema checks in CI must detect fields named 'stated_sfdr', 'sfdr_label_in', 'ground_truth' and block merges if present in pipeline data flows.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-013",
+      "title": "Document-first Pipeline",
+      "rule": "Classifications must prioritize document-parsed evidence over name-keyword heuristics. When a name-based heuristic is used as a signal, the output MUST show it as a secondary signal and not the primary provenance.",
+      "enforcement": "Bench tests must assert that at least one document-based evidence snippet exists for each classification; otherwise the output is flagged for manual review.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-014",
+      "title": "PAI Calculations Traceability",
+      "rule": "PAI metric calculations must include the exact formula, source inputs (raw fields), any normalizations applied, and mapping to the MSCI/S&P or declared methodology. Calculations must be reproducible from saved inputs.",
+      "enforcement": "PAIEngine unit tests must re-run calculation from saved raw inputs and produce identical results. The report must include calculation formula and data source references.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-015",
+      "title": "Prompt Management & Testing",
+      "rule": "All prompt templates must be versioned, have automated acceptance tests (functional & safety checks), and an 'approved_for_audit' flag before use in production. New templates must be canaried in staging against benchmark dataset.",
+      "enforcement": "CI pipeline must run prompt harness; failures block promotion. Staging canary metrics must be compared to baseline prior to approval.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-016",
+      "title": "Explainability & Human Review",
+      "rule": "High-risk or low-confidence outputs (as defined by configurable thresholds) must be automatically routed for human review. The UI must expose Shap/attention-based explanations for any flagged outputs.",
+      "enforcement": "Workflow must enforce that flagged outputs cannot be published to clients until a human reviewer signs off. Reviewer actions are logged in AuditLogger.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-017",
+      "title": "Hallucination Detection & Limit",
+      "rule": "The system must run an automatic factuality check comparing LLM claims against retrieval evidence; hallucination_rate must remain ≤ 2% (pilot). Any sentence failing evidence checks is flagged and removed from auto-publish.",
+      "enforcement": "Daily monitoring job calculates hallucination metrics; exceeding thresholds triggers a mitigation run and alerts SRE and Compliance teams.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-018",
+      "title": "CI/CD & Security Gate",
+      "rule": "All code and model changes must pass linting, unit tests, security scans (SCA), SAST, dependency vulnerability scans, prompt tests and example-run E2E tests before merge to 'staging' and additional gates before 'main'.",
+      "enforcement": "Branch protection rules: require passing checks, 1+ code review, and signed commits for production merges.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-019",
+      "title": "Data Provenance Retention & Privacy",
+      "rule": "Store document source (URL or hash), extracted snippets and processing metadata for a minimum audit window (configurable by client) and automatically purge or archive per retention policy. Sensitive fields must be redacted in public documents.",
+      "enforcement": "Retention tests and purge jobs must be scheduled and their runs audited. Any retention override requires documented approval.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-020",
+      "title": "Open Source & Reuse First",
+      "rule": "Before creating new in-house models or code, the agent MUST search approved OSS repositories (GitHub, Hugging Face) for existing solutions; if suitable OSS exists, document the evaluation and prefer integration unless unacceptable by performance/license/privacy constraints.",
+      "enforcement": "Pull request templates require an 'OSS reuse check' section documenting repositories searched, results, and rationale for custom build.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-021",
+      "title": "Operational Monitoring & SLOs",
+      "rule": "Define SLOs for retrieval latency (<200ms 95th), end-to-end classification latency (staging/prod targets), and error budgets. Instrument metrics and create alerts that escalate to on-call on breaches.",
+      "enforcement": "SRE runbooks and alerts must be present in repo; CI verifies existence of dashboards before production deploy.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-022",
+      "title": "User-Facing Transparency",
+      "rule": "Any user-facing classification or narrative must include an 'explain' button that shows the provenance snippet(s), model id/version, prompt template id/version, and a short human-readable explanation of why the classification was made.",
+      "enforcement": "UI automated tests must verify 'explain' flow for all classification report pages before release.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-023",
+      "title": "Beta & Rollout Safety",
+      "rule": "Beta testers must be invited via controlled rollout; product must include explicit 'beta' disclaimers and an easy feedback/issue report mechanism. No claims of audit-readiness should be made during closed beta unless explicitly authorized.",
+      "enforcement": "Release notes and marketing copy in the repo must include 'beta' flags until production signoff.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-024",
+      "title": "Change Management & Versioning",
+      "rule": "Any change to prompt templates, model versions, retrieval indexing, PAI formulas or report templates must create a new version and a migration plan; consumer-facing behavior must be backward compatible or documented.",
+      "enforcement": "Change approval board sign-off required for non-trivial changes; migration tests run in CI.",
+      "citations": []
+    },
+
+    {
+      "id": "PR-025",
+      "title": "Third-Party Data & Benchmarking",
+      "rule": "When using third-party benchmarks (MSCI, S&P, Refinitiv), document license and data lineage. Benchmarks must be used only where license permits and mapping logic must be auditable.",
+      "enforcement": "Vendor data license docs must be present in repo and referenced in PAIEngine tests. Any mapping code must include source attribution in output.",
+      "citations": []
+    }
+
+  ],
+  "metadata": {
+    "notes": "Project rules designed for Cursor 'project rules' context. Rules are prescriptive, testable and aligned to FR-001..FR-020. Use CI/CD enforcement plus static analysis to guarantee compliance.",
+    "regulatory_references": [
+      {
+        "name": "SFDR (Regulation (EU) 2019/2088)",
+        "url": "https://eur-lex.europa.eu/eli/reg/2019/2088/oj/eng",
+        "citation": ":contentReference[oaicite:2]{index=2}"
+      },
+      {
+        "name": "SFDR RTS (Commission Delegated Regulation (EU) 2022/1288)",
+        "url": "https://eur-lex.europa.eu/eli/reg_del/2022/1288/oj/eng",
+        "citation": ":contentReference[oaicite:3]{index=3}"
+      },
+      {
+        "name": "EU Taxonomy (Regulation (EU) 2020/852)",
+        "url": "https://eur-lex.europa.eu/eli/reg/2020/852/oj/eng",
+        "citation": ":contentReference[oaicite:4]{index=4}"
+      }
+    ]
+  }
+}
