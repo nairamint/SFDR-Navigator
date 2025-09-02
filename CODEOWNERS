@@ -1,0 +1,43 @@
+# Global owners
+* @sfdr-navigator/engineering-leads
+
+# Core architecture and security
+/ARCHITECTURE.md @sfdr-navigator/architecture-team
+/.github/workflows/ @sfdr-navigator/devops-team
+/security/ @sfdr-navigator/security-team
+
+# API and backend services
+/api/ @sfdr-navigator/backend-team
+/lib/ @sfdr-navigator/backend-team
+/scripts/ @sfdr-navigator/backend-team
+
+# Frontend and UI
+/pages/ @sfdr-navigator/frontend-team
+/components/ @sfdr-navigator/frontend-team
+/styles/ @sfdr-navigator/frontend-team
+
+# ML/AI components
+/agents/ @sfdr-navigator/ml-team
+/models/ @sfdr-navigator/ml-team
+/prompts/ @sfdr-navigator/ml-team
+
+# Data and database
+/database/ @sfdr-navigator/data-team
+/migrations/ @sfdr-navigator/data-team
+
+# Documentation
+/docs/ @sfdr-navigator/technical-writers
+/README.md @sfdr-navigator/technical-writers
+
+# Configuration and deployment
+/vercel.json @sfdr-navigator/devops-team
+/next.config.js @sfdr-navigator/devops-team
+/tailwind.config.js @sfdr-navigator/frontend-team
+
+# Tests
+/tests/ @sfdr-navigator/qa-team
+/__tests__/ @sfdr-navigator/qa-team
+
+# Dependencies
+/package.json @sfdr-navigator/engineering-leads
+/requirements.txt @sfdr-navigator/ml-team
