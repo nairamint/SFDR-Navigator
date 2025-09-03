@@ -13,7 +13,14 @@
     "test:unit": "jest --testPathPattern=unit",
     "test:integration": "jest --testPathPattern=integration",
     "test:e2e": "jest --testPathPattern=e2e",
-    "health-check": "node scripts/health-check.js"
+    "health-check": "node scripts/health-check.js",
+    "test:msci": "node scripts/test-msci-integration.js",
+    "test:msci-simple": "node scripts/test-msci-simple.js",
+    "deploy:prod": "node scripts/deploy-production.js",
+    "deploy:prod-simple": "node scripts/deploy-production-simple.js",
+    "monitor": "node scripts/monitor-performance.js",
+    "test:enhanced": "node scripts/test-enhanced-integration.js",
+    "test:critical-success-factors": "node scripts/test-critical-success-factors.js"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.7.0",
@@ -25,6 +32,7 @@
     "dotenv": "^17.2.1",
     "next": "^14.0.0",
     "openai": "^4.104.0",
+    "pdf-parse": "^1.1.1",
     "postcss": "^8.4.0",
     "react": "^18.0.0",
     "react-dom": "^18.0.0",
@@ -45,7 +53,8 @@
     "eslint-config-next": "^14.0.0",
     "jest": "^29.0.0",
     "jest-environment-jsdom": "^29.0.0",
-    "typescript": "^5.0.0"
+    "ts-node": "^10.9.2",
+    "typescript": "^5.9.2"
   },
   "engines": {
     "node": ">=18.0.0",

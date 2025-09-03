@@ -7,6 +7,48 @@ export interface SFDRClassification {
   human_attestation?: HumanReview;
 }
 
+export interface PAIIndicatorTagging {
+  source: 'ESG Enterprise' | 'Measurabl' | 'ESGi' | 'MSCI' | 'Derived' | 'Composite';
+  coverage: number; // 0..1 share of holdings covered
+  freshness: {
+    asOf: string;
+    daysOld: number;
+  };
+  quality: {
+    completeness: number; // 0..1
+    consistency: number; // 0..1
+    validationStatus: 'unknown' | 'unaudited' | 'machine_validated' | 'audited';
+  };
+}
+
+export interface PAIIndicatorStats {
+  sectorZScore?: number;
+  bootstrapCI95?: { lower: number; upper: number };
+}
+
+export interface DNSHFlags {
+  carbonIntensityDecile?: number; // 1..10, higher = worse
+  boardDiversityDecile?: number; // 1..10, higher = better or mapped per rule
+  dnsHFailReasons?: string[];
+  passesDNSH?: boolean;
+}
+
+export interface TaxonomyDisclosure {
+  taxonomyAlignmentPercent: number; // default 0
+  disclosureStatus: 'unknown' | 'unaudited' | 'audited';
+}
+
+export interface IndicatorDriverRow {
+  issuer: string;
+  isin?: string;
+  weight: number;
+  sector?: string;
+  rawValue: number | null;
+  normalized?: number | null;
+  contribution: number; // weight * normalized or weight * raw
+  metadata?: Record<string, any>;
+}
+
 export interface PAIIndicator {
   id: string;
   name: string;
@@ -16,6 +58,11 @@ export interface PAIIndicator {
   calculation_provenance: CalculationProvenance;
   confidence: number;
   last_updated: string;
+  tags?: PAIIndicatorTagging;
+  stats?: PAIIndicatorStats;
+  dnsh?: DNSHFlags;
+  taxonomy?: TaxonomyDisclosure;
+  drivers?: IndicatorDriverRow[];
 }
 
 // Enhanced Provenance Chain (Multi-layered for ESMA compliance)

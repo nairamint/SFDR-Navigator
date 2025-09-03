@@ -1,0 +1,30 @@
+﻿{
+  "fundData": {
+    "isin": "US-IMPAX-APPROX",
+    "name": "Impax Core Bond Fund Approx",
+    "manager": "Impax",
+    "assets": 835401072,
+    "holdings": [
+      { "isin": "US46625H1005", "weight": 0.0102, "sector": "Financials", "country": "US" },
+      { "isin": "US0605051046", "weight": 0.0100, "sector": "Financials", "country": "US" },
+      { "isin": "US9497461015", "weight": 0.0095, "sector": "Financials", "country": "US" },
+      { "isin": "US17275R1023", "weight": 0.0100, "sector": "Information Technology", "country": "US" },
+      { "isin": "US11135F1012", "weight": 0.0100, "sector": "Information Technology", "country": "US" },
+      { "isin": "US92343V1044", "weight": 0.0100, "sector": "Communication Services", "country": "US" },
+      { "isin": "US8725901040", "weight": 0.0100, "sector": "Communication Services", "country": "US" },
+      { "isin": "US03027X1000", "weight": 0.0100, "sector": "Real Estate", "country": "US" },
+      { "isin": "US58013M1018", "weight": 0.0090, "sector": "Financials", "country": "US" },
+      { "isin": "US06740L1026", "weight": 0.0090, "sector": "Financials", "country": "US" },
+      { "isin": "US30231G1022", "weight": 0.0090, "sector": "Consumer Discretionary", "country": "US" },
+      { "isin": "US06051G1040", "weight": 0.0090, "sector": "Financials", "country": "US" }
+    ]
+  },
+  "tenantId": "00000000-0000-0000-0000-000000000000",
+  "userId": "00000000-0000-0000-0000-000000000000",
+  "options": {
+    "includeHistoricalData": true,
+    "includeClimateData": true,
+    "benchmarkMode": true,
+    "dataSources": ["msci", "esg-enterprise", "measurabl"]
+  }
+}

@@ -303,17 +303,17 @@ export class LLMService {
       } else {
         // For non-streaming responses
         const chatCompletion = completion as any;
-        return {
+    return {
           content: chatCompletion.choices[0].message.content || '',
-          usage: {
+      usage: {
             promptTokens: chatCompletion.usage?.prompt_tokens || 0,
             completionTokens: chatCompletion.usage?.completion_tokens || 0,
             totalTokens: chatCompletion.usage?.total_tokens || 0,
           },
           model: chatCompletion.model,
-          timestamp: new Date().toISOString(),
-          provenance: {} as ProvenanceChain, // Will be filled by caller
-        };
+      timestamp: new Date().toISOString(),
+      provenance: {} as ProvenanceChain, // Will be filled by caller
+    };
       }
     } catch (error) {
       console.error(`OpenAI client error with model ${model}:`, error);

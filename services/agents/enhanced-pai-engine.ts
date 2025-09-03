@@ -1,8 +1,9 @@
 import { PAIEngineAgent } from './base';
-import { PAIIndicator, AgentOutput } from '../../types';
+import { PAIIndicator, AgentOutput, IndicatorDriverRow } from '../../types';
 import { ESGEnterpriseService } from '../esg-enterprise';
 import { MeasurablService } from '../measurabl';
-import { ESGIService } from '../esgi';
+import { ESGiService } from '../esgi';
+import { MSCIPAIIntegration } from '../msci-pai-integration';
 
 export interface EnhancedPAICalculationInput {
   fundData: {
@@ -22,7 +23,10 @@ export interface EnhancedPAICalculationInput {
   options?: {
     useESGi?: boolean; // Plugin option for ESGi when API is restored
     benchmarkMode?: boolean; // Enable PAI parity benchmarking
-    dataSources?: ('esg-enterprise' | 'measurabl' | 'esgi')[];
+    dataSources?: ('msci' | 'esg-enterprise' | 'measurabl' | 'esgi')[];
+    includeHistoricalData?: boolean;
+    includeClimateData?: boolean;
+    includeFundData?: boolean;
   };
 }
 
@@ -59,17 +63,27 @@ export interface EnhancedPAICalculationOutput {
 export class EnhancedPAICalculationEngine extends PAIEngineAgent {
   private esgEnterpriseService: ESGEnterpriseService;
   private measurablService: MeasurablService;
-  private esgiService?: ESGIService;
+  private esgiService?: ESGiService;
+  private msciPAIIntegration: MSCIPAIIntegration;
 
   constructor(
     esgEnterpriseService: ESGEnterpriseService,
     measurablService: MeasurablService,
-    esgiService?: ESGIService
+    esgiService?: ESGiService,
+    msciPAIIntegration?: MSCIPAIIntegration
   ) {
     super();
     this.esgEnterpriseService = esgEnterpriseService;
     this.measurablService = measurablService;
     this.esgiService = esgiService;
+    this.msciPAIIntegration = msciPAIIntegration || new MSCIPAIIntegration(
+      new (require('../msci').MSCIService)({
+        clientId: process.env.MSCI_CLIENT_ID || '',
+        clientSecret: process.env.MSCI_CLIENT_SECRET || '',
+        apiUrl: process.env.MSCI_API_URL || 'https://api.msci.com',
+      }),
+      {}
+    );
   }
 
   async execute(input: EnhancedPAICalculationInput): Promise<AgentOutput> {
@@ -103,7 +117,7 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
       if (input.options?.benchmarkMode) {
         benchmarkData = await this.calculateBenchmarkData(
           paiIndicators,
-          measurablData
+          measurablData || []
         );
       }
 
@@ -131,8 +145,7 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
 
       const provenance = this.createProvenanceChain(input, output, {
         confidence,
-        modelVersion: '2.0.0',
-        dataSources: output.calculations.dataSources,
+        modelVersion: '2.0.0'
       });
 
       return this.createSuccessOutput(output, {
@@ -141,11 +154,11 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
         provenance,
       });
 
-    } catch (error) {
+    } catch (error: any) {
       console.error('Enhanced PAI calculation failed:', error);
       return this.createErrorOutput(
-        `Enhanced PAI calculation failed: ${error.message}`,
-        { executionTime: Date.now() - startTime, errors: [error.message] }
+        `Enhanced PAI calculation failed: ${error?.message || 'unknown error'}`,
+        { executionTime: Date.now() - startTime, errors: [String(error)] }
       );
     }
   }
@@ -160,7 +173,7 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
           const searchResult = await this.esgEnterpriseService.searchCompanies({
             q: holding.isin,
             limit: 1,
-          });
+          }, { tenantId: 'default', userId: 'system' });
           
           if (searchResult.success && searchResult.data.length > 0) {
             companyData.push({
@@ -209,12 +222,18 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
       
       for (const holding of fundData.holdings) {
         if (holding.isin) {
-          const evidence = await this.esgiService.getEvidenceDocuments(
-            holding.isin,
-            { tenantId: 'default', userId: 'system' }
-          );
+          const evidence = await this.esgiService.getCompanyAccessData([
+            {
+              lei: holding.isin,
+              returnEvidence: true,
+              dataElements: [
+                { name: 'water_consumption', period: 'current' },
+                { name: 'waste_generation', period: 'current' }
+              ]
+            }
+          ], { tenantId: 'default', userId: 'system' });
           
-          if (evidence.success && evidence.data.length > 0) {
+          if (evidence.success && evidence.data && evidence.data.length > 0) {
             evidenceData.push({
               isin: holding.isin,
               weight: holding.weight,
@@ -242,48 +261,52 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
     // Calculate PAI indicators using ESG Enterprise data as primary source
     if (esgEnterpriseData && esgEnterpriseData.length > 0) {
       // Greenhouse Gas Emissions (PAI 1)
-      const ghgEmissions = this.calculateWeightedPAI(
-        esgEnterpriseData,
-        'environmentalScore',
-        'greenhouse_gas_emissions'
-      );
-      
-      paiIndicators.push({
-        indicator: 'greenhouse_gas_emissions',
-        value: ghgEmissions,
-        unit: 'tCO2e',
-        methodology: 'ESG Enterprise Environmental Score',
-        dataSource: 'ESG Enterprise',
-        confidence: 0.9,
-      });
+      const ghgDrivers = this.buildDrivers(esgEnterpriseData, 'environmentalScore');
+      const ghgEmissions = this.calculateWeightedValue(ghgDrivers);
+      const ghgStats = this.computeSectorZScoreAndCI(ghgDrivers);
+      const ghgDNSH = this.applyDNSHRules('carbon_intensity', ghgDrivers);
+      paiIndicators.push(this.buildIndicator(
+        'greenhouse_gas_emissions',
+        ghgEmissions,
+        'tCO2e',
+        'ESG Enterprise Environmental Score',
+        'ESG Enterprise',
+        0.9,
+        ghgDrivers,
+        ghgStats,
+        ghgDNSH
+      ));
 
       // Carbon Footprint (PAI 2)
-      const carbonFootprint = this.calculateWeightedPAI(
-        esgEnterpriseData,
-        'environmentalScore',
-        'carbon_footprint'
-      );
-      
-      paiIndicators.push({
-        indicator: 'carbon_footprint',
-        value: carbonFootprint,
-        unit: 'tCO2e',
-        methodology: 'ESG Enterprise Environmental Score',
-        dataSource: 'ESG Enterprise',
-        confidence: 0.9,
-      });
+      const cfDrivers = this.buildDrivers(esgEnterpriseData, 'environmentalScore');
+      const carbonFootprint = this.calculateWeightedValue(cfDrivers);
+      const cfStats = this.computeSectorZScoreAndCI(cfDrivers);
+      const cfDNSH = this.applyDNSHRules('carbon_intensity', cfDrivers);
+      paiIndicators.push(this.buildIndicator(
+        'carbon_footprint',
+        carbonFootprint,
+        'tCO2e',
+        'ESG Enterprise Environmental Score',
+        'ESG Enterprise',
+        0.9,
+        cfDrivers,
+        cfStats,
+        cfDNSH
+      ));
 
       // Fossil Fuel Exposure (PAI 3)
       const fossilFuelExposure = this.calculateFossilFuelExposure(esgEnterpriseData);
       
-      paiIndicators.push({
-        indicator: 'fossil_fuel_exposure',
-        value: fossilFuelExposure,
-        unit: '%',
-        methodology: 'Sector-based fossil fuel exposure',
-        dataSource: 'ESG Enterprise',
-        confidence: 0.85,
-      });
+      paiIndicators.push(this.buildIndicator(
+        'fossil_fuel_exposure',
+        fossilFuelExposure,
+        '%',
+        'Sector-based fossil fuel exposure',
+        'ESG Enterprise',
+        0.85,
+        this.buildDrivers(esgEnterpriseData, 'environmentalScore'),
+        this.computeSectorZScoreAndCI(this.buildDrivers(esgEnterpriseData, 'environmentalScore'))
+      ));
 
       // Social indicators using ESG Enterprise social scores
       const socialIndicators = this.calculateSocialPAI(esgEnterpriseData);
@@ -315,25 +338,146 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
     return paiIndicators;
   }
 
-  private calculateWeightedPAI(
-    companyData: any[],
-    scoreField: string,
-    indicator: string
-  ): number {
-    let totalWeight = 0;
-    let weightedSum = 0;
-
-    for (const company of companyData) {
-      if (company.data && company.data[scoreField]) {
-        const score = company.data[scoreField];
-        const weight = company.weight || 0;
-        
-        weightedSum += score * weight;
-        totalWeight += weight;
-      }
-    }
-
+  private calculateWeightedValue(drivers: IndicatorDriverRow[]): number {
+    const totalWeight = drivers.reduce((s, d) => s + (d.weight || 0), 0);
+    const weightedSum = drivers.reduce((s, d) => s + ((d.rawValue ?? 0) * (d.weight || 0)), 0);
     return totalWeight > 0 ? weightedSum / totalWeight : 0;
+  }
+
+  private buildDrivers(companyData: any[], field: string): IndicatorDriverRow[] {
+    return companyData.map((c: any) => ({
+      issuer: c.data?.name || 'unknown',
+      isin: c.isin,
+      weight: c.weight || 0,
+      sector: c.data?.sector,
+      rawValue: (c.data && typeof c.data[field] === 'number') ? c.data[field] : null,
+      contribution: ((c.data && typeof c.data[field] === 'number') ? c.data[field] : 0) * (c.weight || 0),
+      metadata: {
+        country: c.data?.country,
+        sourceTimestamp: c.data?.lastUpdated || new Date().toISOString()
+      }
+    }));
+  }
+
+  private computeSectorZScoreAndCI(drivers: IndicatorDriverRow[]): { sectorZScore?: number; bootstrapCI95?: { lower: number; upper: number } } {
+    const valuesBySector: Record<string, number[]> = {};
+    for (const d of drivers) {
+      if (!d.sector || d.rawValue === null || d.rawValue === undefined) continue;
+      if (!valuesBySector[d.sector]) valuesBySector[d.sector] = [];
+      valuesBySector[d.sector].push(d.rawValue);
+    }
+    // Compute weighted mean across drivers
+    const mean = this.calculateWeightedValue(drivers);
+    // Compute sector means to form normalized series
+    const normalized: number[] = [];
+    for (const d of drivers) {
+      if (!d.sector || d.rawValue === null || d.rawValue === undefined) continue;
+      const sectorVals = valuesBySector[d.sector] || [];
+      const sectorMean = sectorVals.length ? (sectorVals.reduce((a, b) => a + b, 0) / sectorVals.length) : 0;
+      const val = sectorMean !== 0 ? (d.rawValue - sectorMean) : 0;
+      normalized.push(val);
+    }
+    const popStd = normalized.length > 1 ? Math.sqrt(normalized.reduce((s, v) => s + v * v, 0) / (normalized.length - 1)) : 0;
+    const sectorZScore = popStd > 0 ? (mean - 0) / popStd : undefined;
+    const bootstrapCI95 = this.bootstrapCI(drivers, 1000);
+    return { sectorZScore, bootstrapCI95 };
+  }
+
+  private bootstrapCI(drivers: IndicatorDriverRow[], iterations: number): { lower: number; upper: number } | undefined {
+    if (!drivers.length) return undefined;
+    const weights = drivers.map(d => d.weight || 0);
+    const hasWeight = weights.reduce((s, w) => s + w, 0) > 0;
+    const n = drivers.length;
+    const samples: number[] = [];
+    for (let i = 0; i < iterations; i++) {
+      let totalW = 0;
+      let sum = 0;
+      for (let j = 0; j < n; j++) {
+        const idx = Math.floor(Math.random() * n);
+        const dv = drivers[idx].rawValue ?? 0;
+        const w = hasWeight ? (drivers[idx].weight || 0) : 1;
+        sum += dv * w;
+        totalW += w;
+      }
+      samples.push(totalW > 0 ? sum / totalW : 0);
+    }
+    samples.sort((a, b) => a - b);
+    const lower = samples[Math.floor(0.025 * iterations)];
+    const upper = samples[Math.floor(0.975 * iterations)];
+    return { lower, upper };
+  }
+
+  private applyDNSHRules(kind: 'carbon_intensity' | 'board_diversity', drivers: IndicatorDriverRow[]) {
+    const values = drivers.map(d => d.rawValue ?? 0).filter(v => Number.isFinite(v));
+    if (!values.length) return { passesDNSH: true, dnsHFailReasons: ['no_data'], carbonIntensityDecile: undefined, boardDiversityDecile: undefined };
+    const sorted = [...values].sort((a, b) => a - b);
+    const decileOf = (v: number) => {
+      const rank = sorted.findIndex(x => x >= v);
+      const p = rank < 0 ? 1 : rank / sorted.length;
+      return Math.max(1, Math.min(10, Math.ceil(p * 10)));
+    };
+    if (kind === 'carbon_intensity') {
+      // Higher is worse, DNSH fails if decile >= 9
+      const avg = values.reduce((s, v) => s + v, 0) / values.length;
+      const dec = decileOf(avg);
+      const passes = dec < 9;
+      return { passesDNSH: passes, dnsHFailReasons: passes ? [] : ['carbon_intensity_top_deciles'], carbonIntensityDecile: dec };
+    } else {
+      // Board diversity: higher is better, fail if decile <= 2
+      const avg = values.reduce((s, v) => s + v, 0) / values.length;
+      const dec = decileOf(avg);
+      const passes = dec > 2;
+      return { passesDNSH: passes, dnsHFailReasons: passes ? [] : ['board_diversity_bottom_deciles'], boardDiversityDecile: dec };
+    }
+  }
+
+  private buildIndicator(
+    indicator: string,
+    value: number,
+    unit: string,
+    methodology: string,
+    source: 'ESG Enterprise' | 'Measurabl' | 'ESGi' | 'MSCI' | 'Derived' | 'Composite',
+    confidence: number,
+    drivers: IndicatorDriverRow[],
+    stats?: { sectorZScore?: number; bootstrapCI95?: { lower: number; upper: number } },
+    dnsh?: any
+  ): PAIIndicator {
+    const now = new Date().toISOString();
+    const coverageDen = drivers.length || 1;
+    const coverageNum = drivers.filter(d => d.rawValue !== null && d.rawValue !== undefined).length;
+    return {
+      id: `${indicator}`,
+      name: indicator,
+      value,
+      unit,
+      methodology,
+      calculation_provenance: {
+        formulaId: indicator,
+        formulaVersion: 'v2.0',
+        inputData: {
+          dataHash: '',
+          dataSource: source,
+          timestamp: now,
+          version: '1.0',
+          schema: {}
+        },
+        transformationSteps: [],
+        outputHash: '',
+        timestamp: now
+      },
+      confidence,
+      last_updated: now,
+      tags: {
+        source,
+        coverage: coverageNum / coverageDen,
+        freshness: { asOf: now, daysOld: 0 },
+        quality: { completeness: coverageNum / coverageDen, consistency: 1, validationStatus: 'unaudited' }
+      },
+      stats,
+      dnsh,
+      taxonomy: { taxonomyAlignmentPercent: 0, disclosureStatus: 'unknown' },
+      drivers
+    };
   }
 
   private calculateFossilFuelExposure(companyData: any[]): number {
@@ -370,36 +514,36 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
     const socialIndicators: PAIIndicator[] = [];
 
     // Gender Pay Gap (PAI 4)
-    const genderPayGap = this.calculateWeightedPAI(
-      companyData,
-      'socialScore',
-      'gender_pay_gap'
-    );
-    
-    socialIndicators.push({
-      indicator: 'gender_pay_gap',
-      value: genderPayGap,
-      unit: '%',
-      methodology: 'ESG Enterprise Social Score',
-      dataSource: 'ESG Enterprise',
-      confidence: 0.85,
-    });
+    const gpgDrivers = this.buildDrivers(companyData, 'socialScore');
+    const genderPayGap = this.calculateWeightedValue(gpgDrivers);
+    const gpgStats = this.computeSectorZScoreAndCI(gpgDrivers);
+    socialIndicators.push(this.buildIndicator(
+      'gender_pay_gap',
+      genderPayGap,
+      '%',
+      'ESG Enterprise Social Score',
+      'ESG Enterprise',
+      0.85,
+      gpgDrivers,
+      gpgStats
+    ));
 
     // Board Gender Diversity (PAI 5)
-    const boardDiversity = this.calculateWeightedPAI(
-      companyData,
-      'socialScore',
-      'board_gender_diversity'
-    );
-    
-    socialIndicators.push({
-      indicator: 'board_gender_diversity',
-      value: boardDiversity,
-      unit: '%',
-      methodology: 'ESG Enterprise Social Score',
-      dataSource: 'ESG Enterprise',
-      confidence: 0.85,
-    });
+    const bgdDrivers = this.buildDrivers(companyData, 'socialScore');
+    const boardDiversity = this.calculateWeightedValue(bgdDrivers);
+    const bdStats = this.computeSectorZScoreAndCI(bgdDrivers);
+    const bdDNSH = this.applyDNSHRules('board_diversity', bgdDrivers);
+    socialIndicators.push(this.buildIndicator(
+      'board_gender_diversity',
+      boardDiversity,
+      '%',
+      'ESG Enterprise Social Score',
+      'ESG Enterprise',
+      0.85,
+      bgdDrivers,
+      bdStats,
+      bdDNSH
+    ));
 
     return socialIndicators;
   }
@@ -408,20 +552,19 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
     const governanceIndicators: PAIIndicator[] = [];
 
     // Controversies (PAI 6)
-    const controversies = this.calculateWeightedPAI(
-      companyData,
-      'governanceScore',
-      'controversies'
-    );
-    
-    governanceIndicators.push({
-      indicator: 'controversies',
-      value: controversies,
-      unit: 'count',
-      methodology: 'ESG Enterprise Governance Score',
-      dataSource: 'ESG Enterprise',
-      confidence: 0.8,
-    });
+    const contDrivers = this.buildDrivers(companyData, 'governanceScore');
+    const controversies = this.calculateWeightedValue(contDrivers);
+    const contStats = this.computeSectorZScoreAndCI(contDrivers);
+    governanceIndicators.push(this.buildIndicator(
+      'controversies',
+      controversies,
+      'count',
+      'ESG Enterprise Governance Score',
+      'ESG Enterprise',
+      0.8,
+      contDrivers,
+      contStats
+    ));
 
     return governanceIndicators;
   }
@@ -437,25 +580,29 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
 
     // Add portfolio-level PAI indicators
     if (portfolioMetrics.energyEfficiency !== undefined) {
-      enhancements.push({
-        indicator: 'energy_efficiency',
-        value: portfolioMetrics.energyEfficiency,
-        unit: 'kWh/m²',
-        methodology: 'Measurabl Portfolio Energy Efficiency',
-        dataSource: 'Measurabl',
-        confidence: 0.8,
-      });
+      const drivers: IndicatorDriverRow[] = [];
+      enhancements.push(this.buildIndicator(
+        'energy_efficiency',
+        portfolioMetrics.energyEfficiency,
+        'kWh/m²',
+        'Measurabl Portfolio Energy Efficiency',
+        'Measurabl',
+        0.8,
+        drivers
+      ));
     }
 
     if (portfolioMetrics.renewableEnergy !== undefined) {
-      enhancements.push({
-        indicator: 'renewable_energy',
-        value: portfolioMetrics.renewableEnergy,
-        unit: '%',
-        methodology: 'Measurabl Portfolio Renewable Energy',
-        dataSource: 'Measurabl',
-        confidence: 0.8,
-      });
+      const drivers: IndicatorDriverRow[] = [];
+      enhancements.push(this.buildIndicator(
+        'renewable_energy',
+        portfolioMetrics.renewableEnergy,
+        '%',
+        'Measurabl Portfolio Renewable Energy',
+        'Measurabl',
+        0.8,
+        drivers
+      ));
     }
 
     return enhancements;
@@ -476,7 +623,12 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
         for (const indicator of evidenceIndicators) {
           // Weight the indicator by company weight
           indicator.value = indicator.value * (company.weight || 0);
-          indicator.dataSource = 'ESGi Evidence';
+          indicator.tags = {
+            source: 'ESGi',
+            coverage: 1,
+            freshness: { asOf: new Date().toISOString(), daysOld: 0 },
+            quality: { completeness: 1, consistency: 1, validationStatus: 'unaudited' }
+          };
           indicator.confidence = 0.7;
           
           enhancements.push(indicator);
@@ -529,27 +681,31 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
         // Extract water consumption
         const waterMatch = doc.content.match(/water.*consumption.*?(\d+)/i);
         if (waterMatch) {
-          indicators.push({
-            indicator: 'water_consumption',
-            value: parseFloat(waterMatch[1]),
-            unit: 'm³',
-            methodology: 'ESGi Evidence Document Extraction',
-            dataSource: 'ESGi',
-            confidence: 0.7,
-          });
+          const drivers: IndicatorDriverRow[] = [];
+          indicators.push(this.buildIndicator(
+            'water_consumption',
+            parseFloat(waterMatch[1]),
+            'm³',
+            'ESGi Evidence Document Extraction',
+            'ESGi',
+            0.7,
+            drivers
+          ));
         }
 
         // Extract waste generation
         const wasteMatch = doc.content.match(/waste.*generation.*?(\d+)/i);
         if (wasteMatch) {
-          indicators.push({
-            indicator: 'waste_generation',
-            value: parseFloat(wasteMatch[1]),
-            unit: 'tonnes',
-            methodology: 'ESGi Evidence Document Extraction',
-            dataSource: 'ESGi',
-            confidence: 0.7,
-          });
+          const drivers: IndicatorDriverRow[] = [];
+          indicators.push(this.buildIndicator(
+            'waste_generation',
+            parseFloat(wasteMatch[1]),
+            'tonnes',
+            'ESGi Evidence Document Extraction',
+            'ESGi',
+            0.7,
+            drivers
+          ));
         }
       }
     }
@@ -585,25 +741,29 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
     const portfolioMetrics = this.calculatePortfolioMetrics(measurablData);
 
     if (portfolioMetrics.energyEfficiency !== undefined) {
-      benchmarkPAI.push({
-        indicator: 'energy_efficiency',
-        value: portfolioMetrics.energyEfficiency,
-        unit: 'kWh/m²',
-        methodology: 'Measurabl Portfolio Benchmark',
-        dataSource: 'Measurabl',
-        confidence: 0.8,
-      });
+      const drivers: IndicatorDriverRow[] = [];
+      benchmarkPAI.push(this.buildIndicator(
+        'energy_efficiency',
+        portfolioMetrics.energyEfficiency,
+        'kWh/m²',
+        'Measurabl Portfolio Benchmark',
+        'Measurabl',
+        0.8,
+        drivers
+      ));
     }
 
     if (portfolioMetrics.renewableEnergy !== undefined) {
-      benchmarkPAI.push({
-        indicator: 'renewable_energy',
-        value: portfolioMetrics.renewableEnergy,
-        unit: '%',
-        methodology: 'Measurabl Portfolio Benchmark',
-        dataSource: 'Measurabl',
-        confidence: 0.8,
-      });
+      const drivers: IndicatorDriverRow[] = [];
+      benchmarkPAI.push(this.buildIndicator(
+        'renewable_energy',
+        portfolioMetrics.renewableEnergy,
+        '%',
+        'Measurabl Portfolio Benchmark',
+        'Measurabl',
+        0.8,
+        drivers
+      ));
     }
 
     return benchmarkPAI;
@@ -615,7 +775,7 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
 
     for (const fundIndicator of fundPAI) {
       const benchmarkIndicator = benchmarkPAI.find(
-        bi => bi.indicator === fundIndicator.indicator
+        bi => bi.id === fundIndicator.id
       );
 
       if (benchmarkIndicator) {
@@ -638,7 +798,7 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
 
     for (const fundIndicator of fundPAI) {
       const benchmarkIndicator = benchmarkPAI.find(
-        bi => bi.indicator === fundIndicator.indicator
+        bi => bi.id === fundIndicator.id
       );
 
       if (benchmarkIndicator) {
@@ -648,7 +808,7 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
           : 0;
 
         gapAnalysis.push({
-          indicator: fundIndicator.indicator,
+          indicator: fundIndicator.id,
           fundValue: fundIndicator.value,
           benchmarkValue: benchmarkIndicator.value,
           gap,
@@ -709,21 +869,19 @@ export class EnhancedPAICalculationEngine extends PAIEngineAgent {
     return sources;
   }
 
-  private validateInput(input: EnhancedPAICalculationInput): void {
+  protected validateInput(input: EnhancedPAICalculationInput): boolean {
     if (!input.fundData) {
       throw new Error('Fund data is required');
     }
-    
     if (!input.fundData.isin) {
       throw new Error('Fund ISIN is required');
     }
-    
     if (!input.tenantId) {
       throw new Error('Tenant ID is required');
     }
-    
     if (!input.userId) {
       throw new Error('User ID is required');
     }
+    return true;
   }
 }
